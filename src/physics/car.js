@@ -21,15 +21,29 @@ export const CAR_SPEC = {
   engineBrake: 420,
   dragCoeff: 0.41, // N/(m/s)^2
   rollResist: 0.017 * 1180 * 9.81,
-  cornerStiffFront: 74000,
-  cornerStiffRear: 84000,
-  frontGripBias: 0.9, // ligero subviraje de base: el eje trasero es más estable
-  maxSteerAngle: 0.52, // rad (30°)
-  steerSpeedFactor: 0.028, // el ángulo máximo baja con la velocidad (como un coche real)
-  steerRate: 3.4, // rad de entrada de volante por segundo
-  steerReturnRate: 5.2,
+  cornerStiffFront: 88000, // eje delantero con más agarre: entra mejor en curva
+  cornerStiffRear: 102000, // eje trasero aún más firme: estabilidad y recuperación
+  frontGripBias: 0.98, // equilibrio casi neutro, sin subviraje acusado
+  maxSteerAngle: 0.55, // rad (31.5°)
+  steerSpeedFactor: 0.024, // dirección progresiva: el ángulo máximo baja con la velocidad
+  steerRate: 4.5, // entrada de volante progresiva pero más directa
+  steerReturnRate: 8.0, // vuelve al centro rápido al soltar (y para contravolantear)
   handbrakeForce: 7000,
-  handbrakeRearGrip: 0.58,
+  handbrakeRearGrip: 0.52,
+  // Asistencia de estabilidad: amortigua el giro cuando el coche se va de atrás.
+  // Solo se desactiva al usar el freno de mano o a mucha velocidad con volante a tope.
+  yawDamping: 3000,
+  yawDampingSlide: 20000,
+  assistFrom: 0.08, // deslizamiento trasero donde empieza a reforzarse la asistencia
+  assistSpan: 0.35,
+  assistPower: 2, // rampa suave al principio y fuerte en derrapes grandes
+  handbrakeAssistCut: 0.94, // con freno de mano la asistencia casi desaparece
+  fastLockAssistCut: 0.45, // a mucha velocidad + volante a tope se recorta algo
+  highSpeedRearGrip: 0.16, // el trasero pierde algo de agarre a mucha velocidad
+  highSpeedRearFrom: 24,
+  highSpeedDrift: { from: 28, span: 12, lockFrom: 0.7, rearGripLoss: 0.14 },
+  rearPeakSlip: 0.14, // a partir de aquí el eje trasero pierde agarre poco a poco (entrar pasado)
+  rearPeakLoss: 0.3,
   minSpeedForForces: 1.4,
   length: 4.4,
   width: 1.9,
@@ -141,7 +155,12 @@ export class CarPhysics {
     const Fzr = Math.max(300, staticRear + transfer);
 
     const mu = grip; // coeficiente de agarre efectivo
-    const rearScale = 1 - (1 - s.handbrakeRearGrip) * this.handbrake;
+    // Derrape fuerte solo con freno de mano o a mucha velocidad con volante a tope
+    const fastLock =
+      clamp((Math.abs(u) - s.highSpeedDrift.from) / s.highSpeedDrift.span, 0, 1) *
+      clamp((Math.abs(this.steerInput) - s.highSpeedDrift.lockFrom) / (1 - s.highSpeedDrift.lockFrom), 0, 1);
+    const speedGrip = s.highSpeedRearGrip * clamp((Math.abs(u) - s.highSpeedRearFrom) / 20, 0, 1);
+    const rearScale = (1 - (1 - s.handbrakeRearGrip) * this.handbrake - s.highSpeedDrift.rearGripLoss * fastLock) * (1 - speedGrip);
     const muF = mu * s.frontGripBias * Fzf;
     const muR = mu * rearScale * Fzr;
 
@@ -152,7 +171,10 @@ export class CarPhysics {
     if (reversing) {
       drive = -this.brake * s.reverseForce * clamp(1 + u / s.maxReverseSpeed, 0, 1);
     } else if (this.throttle > 0) {
-      drive = this.throttle * s.maxEngineForce * clamp(1 - Math.max(u, 0) / s.powerFalloffSpeed, 0, 1) * clamp((s.maxForwardSpeed - u) / 2.5, 0, 1);
+      // Curva de par: llena abajo, cae de forma suave según sube la velocidad
+      const x = clamp(Math.max(u, 0) / s.maxForwardSpeed, 0, 1);
+      const torqueCurve = clamp(1.05 - 0.45 * x - 0.6 * x * x, 0, 1.05);
+      drive = this.throttle * s.maxEngineForce * torqueCurve * clamp((s.maxForwardSpeed - u) / 2.5, 0, 1);
     }
     // Frenos (reparto delante/detrás)
     let brakeTotal = 0;
@@ -179,8 +201,8 @@ export class CarPhysics {
     // Capacidad lateral restante (círculo de fricción)
     const capF = Math.sqrt(Math.max(muF * muF - Fxf * Fxf, 0)) + 1e-3;
     // El motor resta algo de agarre lateral al eje trasero (círculo de fricción
-    // suavizado): con poco gas el coche subvira en el límite; con mucho, derrapa.
-    const capR = Math.sqrt(Math.max(muR * muR - (Fxr * 0.55) * (Fxr * 0.55), 0.06 * muR * muR)) + 1e-3;
+    // suavizado): antes restaba demasiado y el coche se iba de atrás con solo acelerar.
+    const capR = Math.sqrt(Math.max(muR * muR - (Fxr * 0.32) * (Fxr * 0.32), 0.08 * muR * muR)) + 1e-3;
 
     // --- Ángulos de deslizamiento y fuerzas laterales ----------------------
     const lowSpeed = clamp(Math.abs(u) / s.minSpeedForForces, 0, 1);
@@ -190,6 +212,9 @@ export class CarPhysics {
     // Saturación suave (tanh): lineal con poco deslizamiento, tope al límite
     let Fyf = -capF * Math.tanh((s.cornerStiffFront * alphaF) / capF);
     let Fyr = -capR * Math.tanh((s.cornerStiffRear * alphaR) / capR);
+    // Pasado el pico de deslizamiento el trasero pierde agarre poco a poco: así entrar
+    // muy pasado desliza, pero la asistencia de giro permite recogerlo sin trompear.
+    Fyr *= 1 - s.rearPeakLoss * clamp((Math.abs(alphaR) - s.rearPeakSlip) / 0.34, 0, 1);
     Fyf *= lowSpeed;
     Fyr *= lowSpeed;
 
@@ -203,7 +228,13 @@ export class CarPhysics {
     }
     const Fy = Fxf * -sinD + Fyf * cosD + Fyr;
     // Par alrededor del centro de gravedad (positivo = gira a la izquierda)
-    const torque = b * (Fyf * cosD - Fxf * sinD) - c * Fyr;
+    let torque = b * (Fyf * cosD - Fxf * sinD) - c * Fyr;
+    // Asistencia de estabilidad: amortigua el giro cuando el coche se va de atrás.
+    // Así vuelve solo al soltar el volante y se puede contravolantear. Con freno de mano
+    // casi no actúa (derrape fuerte); a mucha velocidad y volante a tope se recorta algo.
+    const slideAmt = Math.pow(clamp((Math.abs(alphaR) - s.assistFrom) / s.assistSpan, 0, 1), s.assistPower);
+    const kYaw = (s.yawDamping + s.yawDampingSlide * slideAmt) * (1 - s.handbrakeAssistCut * this.handbrake) * (1 - s.fastLockAssistCut * fastLock);
+    torque -= kYaw * omega;
 
     // --- Integración en el marco del coche --------------------------------
     const axBody = Fx / m + v * omega;

@@ -28,6 +28,9 @@ export class GameRenderer {
     this.camLook = new THREE.Vector3(0, 1, 0);
     this.camInit = false;
     this.lastMode = '';
+    this.camRoll = 0; // balanceo suave de cámara (curva)
+    this.camTilt = 0; // cabeceo suave de cámara (acelerar / frenar)
+    this.cockpitOn = false;
     this.track = null;
     this.landscape = 'costa';
     this.seed = 'asfalto';
@@ -290,6 +293,7 @@ export class GameRenderer {
       let mesh = this.carMeshes.get(r.id);
       if (!mesh) {
         mesh = createCarMesh(r.color, { quality: this.quality, isLocal: r.id === localId });
+        if (this.cockpitOn && mesh.cockpit) mesh.cockpit.visible = true;
         this.carMeshes.set(r.id, mesh);
         this.scene.add(mesh.root);
       }
@@ -305,15 +309,16 @@ export class GameRenderer {
           pose.z = cur.z + (pose.z - cur.z) * 0.85;
         }
       }
+      const fwd = r.car && Number.isFinite(r.car.forwardSpeed) ? r.car.forwardSpeed : pose.speed;
       updateCarMesh(mesh, {
         x: pose.x,
         z: pose.z,
         heading: pose.h,
         speed: pose.speed,
+        forwardSpeed: fwd,
         steer: r.steer || 0,
         brake: r.brake || 0,
         throttle: r.throttle || 0,
-        spinDir: pose.speed >= 0 ? 1 : -1,
       }, dt);
     }
     for (const [id, mesh] of this.carMeshes) {
@@ -392,6 +397,8 @@ export class GameRenderer {
     const fx = Math.cos(car.heading);
     const fz = Math.sin(car.heading);
     const speed = Math.abs(car.speed || 0);
+    const aspect = cam.aspect || 1.6;
+    const narrow = Math.max(0, Math.min(1, (1.05 - aspect) / 0.55));
     let desiredPos;
     let lookAt;
     let fov;
@@ -405,11 +412,19 @@ export class GameRenderer {
       desiredPos = V3(car.x + fx * 9.4, 3.0, car.z + fz * 9.4);
       lookAt = V3(car.x - fx * 12, 1.0, car.z - fz * 12);
       fov = 64;
+    } else if (mode === 'car') {
+      // Vista de coche: ojos del piloto (asiento derecho), con el salpicadero y el morro delante.
+      // El FOV abre con la velocidad para dar sensación de rapidez.
+      // El piloto va sentado a la derecha: el volante queda a la izquierda del centro.
+      // En vertical (móvil) el ojo se retrasa un poco para que el volante no tape el velocímetro.
+      const side = 0.3 - narrow * 0.08;
+      const eyeZ = 0.12 - narrow * 0.24;
+      desiredPos = V3(car.x - fz * side + fx * eyeZ, 1.18, car.z + fx * side + fz * eyeZ);
+      lookAt = V3(car.x - fz * side + fx * 26, 0.94, car.z + fx * side + fz * 26);
+      fov = (64 + Math.min(speed, 49) * 0.24) * (1 + narrow * 0.16);
     } else {
       // Cámara trasera: más alta y mirando más lejos para ver circuito por delante.
       // En vertical (móvil) se aleja y abre el campo para que entre la curva.
-      const aspect = cam.aspect || 1.6;
-      const narrow = Math.max(0, Math.min(1, (1.05 - aspect) / 0.55));
       const dist = 7.2 + speed * 0.036 + narrow * 1.6;
       const height = 4.25 + speed * 0.014 + narrow * 0.9;
       const ahead = 6.4 + speed * 0.15 + narrow * 0.8;
@@ -417,7 +432,8 @@ export class GameRenderer {
       lookAt = V3(car.x + fx * ahead, 0.78, car.z + fz * ahead);
       fov = (60 + Math.min(speed, 49) * 0.28) * (1 + narrow * 0.28);
     }
-    const snap = !this.camInit || (modeKey === 'orbit' && this.lastMode !== 'orbit') || (modeKey !== 'orbit' && this.lastMode === 'orbit');
+    const cut = modeKey === 'car' || this.lastMode === 'car';
+    const snap = !this.camInit || cut || (modeKey === 'orbit' && this.lastMode !== 'orbit') || (modeKey !== 'orbit' && this.lastMode === 'orbit');
     if (snap) {
       this.camPos.copy(desiredPos);
       this.camLook.copy(lookAt);
@@ -428,9 +444,21 @@ export class GameRenderer {
       this.camPos.lerp(desiredPos, kPos);
       this.camLook.lerp(lookAt, kLook);
     }
-    this.camPos.y = Math.max(this.camPos.y, 1.5);
+    if (mode !== 'car') this.camPos.y = Math.max(this.camPos.y, 1.5);
     cam.position.copy(this.camPos);
     cam.lookAt(this.camLook);
+    // Inmersión: cabeceo suave al acelerar/frenar y balanceo al tomar curva
+    const inCar = mode === 'car';
+    const chaseOrCar = inCar || mode === 'chase';
+    const ax = chaseOrCar ? Math.max(-12, Math.min(8, car.ax || 0)) : 0;
+    const lat = chaseOrCar ? Math.max(-14, Math.min(14, car.lat || 0)) : 0;
+    const tPitch = Math.max(-0.022, Math.min(0.028, ax * (inCar ? 0.0024 : 0.0028)));
+    const tRoll = Math.max(-0.034, Math.min(0.034, lat * (inCar ? 0.002 : 0.0017)));
+    const kT = snap ? 1 : 1 - Math.exp(-dt * 3.6);
+    this.camTilt += (tPitch - this.camTilt) * kT;
+    this.camRoll += (tRoll - this.camRoll) * kT;
+    if (Math.abs(this.camTilt) > 1e-4) cam.rotateX(this.camTilt);
+    if (Math.abs(this.camRoll) > 1e-4) cam.rotateZ(this.camRoll);
     cam.fov += (fov - cam.fov) * Math.min(1, dt * 4.5);
     cam.updateProjectionMatrix();
     this.lastMode = modeKey;
@@ -442,9 +470,18 @@ export class GameRenderer {
    * @param {number} time
    * @param {{ mode?: 'chase'|'lookback'|'orbit', local?: {x:number,z:number,heading:number,speed:number} }} opts
    */
+  _setCockpit(on) {
+    if (this.cockpitOn === on) return;
+    this.cockpitOn = on;
+    for (const m of this.carMeshes.values()) {
+      if (m.cockpit) m.cockpit.visible = on;
+    }
+  }
+
   render(dt, time, opts = {}) {
     const mode = opts.mode || 'chase';
     const local = opts.local;
+    this._setCockpit(mode === 'car');
     this._updateCamera(dt, time, mode, local);
     if (this.world) this.world.update(dt, time, this.camera);
     this._updateFx(dt);

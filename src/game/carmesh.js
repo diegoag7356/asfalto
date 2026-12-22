@@ -1,6 +1,6 @@
 // Modelo de coche procedural (hacia +Z local) con materiales PBR.
 import * as THREE from 'three';
-import { glowTexture, streakTexture, shadowTexture } from './textures.js';
+import { glowTexture, streakTexture, shadowTexture, wheelFaceTexture } from './textures.js';
 
 let G = null;
 function geoms() {
@@ -52,8 +52,37 @@ function geoms() {
   const endplateGeo = new THREE.BoxGeometry(0.045, 0.17, 0.4);
   const grilleGeo = new THREE.BoxGeometry(1.05, 0.11, 0.05);
   const diffGeo = new THREE.BoxGeometry(1.5, 0.08, 0.26);
-  G = { body, canopy, tire, rim, under, pool, shadow, mirrorGeo, scoopGeo, endplateGeo, grilleGeo, diffGeo };
+  // Cabina (solo coche local): salpicadero, volante y morro visible desde dentro
+  const dashGeo = new THREE.BoxGeometry(1.46, 0.14, 0.46);
+  const cowlGeo = new THREE.BoxGeometry(1.5, 0.05, 0.14);
+  const wheelRimGeo = new THREE.TorusGeometry(0.15, 0.022, 8, 22);
+  const spokeGeo = new THREE.BoxGeometry(0.026, 0.13, 0.02);
+  const hubGeo = new THREE.BoxGeometry(0.07, 0.07, 0.035);
+  const hoodGeo = hoodGeometry();
+  G = { body, canopy, tire, rim, under, pool, shadow, mirrorGeo, scoopGeo, endplateGeo, grilleGeo, diffGeo, dashGeo, cowlGeo, wheelRimGeo, spokeGeo, hubGeo, hoodGeo };
   return G;
+}
+
+/** Morro visto desde la cabina: trapecio que baja hacia la punta. */
+function hoodGeometry() {
+  const geo = new THREE.BufferGeometry();
+  const y0 = 1.01;
+  const y1 = 0.84;
+  const z0 = 1.0;
+  const z1 = 2.14;
+  const w0 = 0.8;
+  const w1 = 0.58;
+  const pos = new Float32Array([
+    -w0, y0, z0,
+    w0, y0, z0,
+    -w1, y1, z1,
+    w1, y1, z1,
+  ]);
+  const nor = new Float32Array([0, 1, 0.05, 0, 1, 0.05, 0, 1, 0.05, 0, 1, 0.05]);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  geo.setIndex([0, 1, 2, 1, 3, 2]);
+  return geo;
 }
 
 function sideProfile(points, width, bevel) {
@@ -107,6 +136,12 @@ const rimMat = () => {
     matCache.set('rim', new THREE.MeshStandardMaterial({ color: '#c9ced8', metalness: 0.95, roughness: 0.22, envMapIntensity: 1.4 }));
   }
   return matCache.get('rim');
+};
+const rimFaceMat = () => {
+  if (!matCache.has('rimFace')) {
+    matCache.set('rimFace', new THREE.MeshStandardMaterial({ map: wheelFaceTexture(), metalness: 0.65, roughness: 0.38, envMapIntensity: 0.9 }));
+  }
+  return matCache.get('rimFace');
 };
 const shadowMat = () => {
   if (!matCache.has('shadow')) {
@@ -227,7 +262,8 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     wg.position.set(x, y, z);
     const tire = new THREE.Mesh(g.tire, tireMat());
     tire.castShadow = quality !== 'low';
-    const rim = new THREE.Mesh(g.rim, rimMat());
+    // Cara de la llanta con radios (se ve girar la rueda en el sentido correcto)
+    const rim = new THREE.Mesh(g.rim, [rimMat(), rimFaceMat(), rimFaceMat()]);
     wg.add(tire, rim);
     body.add(wg);
     wheels.push({ group: wg, spin: tire, rim, front, side: Math.sign(x) });
@@ -250,6 +286,45 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     underglow.position.y = 0.06;
     underglow.renderOrder = 2;
     root.add(underglow);
+  }
+
+  // Cabina para la vista de coche (solo el coche local; oculta en persecución)
+  let cockpit = null;
+  let cockpitWheel = null;
+  if (isLocal) {
+    cockpit = new THREE.Group();
+    cockpit.visible = false;
+    const dash = new THREE.Mesh(g.dashGeo, carbonMat());
+    dash.position.set(0, 0.875, 0.93);
+    cockpit.add(dash);
+    const cowl = new THREE.Mesh(g.cowlGeo, carbonMat());
+    cowl.position.set(0, 0.95, 1.11);
+    cockpit.add(cowl);
+    // Volante: grupo inclinado hacia el conductor y subgrupo que gira con la dirección
+    const wheelTilt = new THREE.Group();
+    wheelTilt.position.set(0, 0.88, 0.72);
+    wheelTilt.rotation.x = -0.4;
+    cockpitWheel = new THREE.Group();
+    const ring = new THREE.Mesh(g.wheelRimGeo, carbonMat());
+    cockpitWheel.add(ring);
+    for (let i = 0; i < 3; i++) {
+      const sp = new THREE.Mesh(g.spokeGeo, carbonMat());
+      const a = (i / 3) * Math.PI * 2 + Math.PI / 2;
+      sp.position.set(Math.cos(a) * 0.07, Math.sin(a) * 0.07, 0);
+      sp.rotation.z = a + Math.PI / 2;
+      cockpitWheel.add(sp);
+    }
+    const hub = new THREE.Mesh(g.hubGeo, rimMat());
+    cockpitWheel.add(hub);
+    wheelTilt.add(cockpitWheel);
+    cockpit.add(wheelTilt);
+    // Morro pintado del coche delante del parabrisas (con un poco de emisivo para que se lea de noche)
+    const hoodMat = paint(colorHex).clone();
+    hoodMat.emissive = new THREE.Color(colorHex);
+    hoodMat.emissiveIntensity = 0.22;
+    const hood = new THREE.Mesh(g.hoodGeo, hoodMat);
+    cockpit.add(hood);
+    body.add(cockpit);
   }
 
   // Chorro de luz de los faros sobre el asfalto (coche local; también en BAJA)
@@ -279,6 +354,8 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     headMat,
     underglow,
     pool,
+    cockpit,
+    cockpitWheel,
     color: col,
     brake: 0,
     roll: 0,
@@ -297,19 +374,24 @@ export function updateCarMesh(mesh, st, dt) {
   mesh.root.rotation.y = Math.PI / 2 - st.heading;
   const speed = st.speed ?? 0;
   // Balanceo de la carrocería (inercia visual): se inclina hacia fuera en curva
-  const targetRoll = THREE.MathUtils.clamp(st.steer * Math.min(speed, 40) * 0.008, -0.09, 0.09);
+  // Balanceo hacia fuera de la curva (el eje +X local es el lado izquierdo del coche)
+  const targetRoll = THREE.MathUtils.clamp(-st.steer * Math.min(speed, 40) * 0.008, -0.09, 0.09);
   const targetPitch = THREE.MathUtils.clamp((st.brake ?? 0) * 0.035 - (st.throttle ?? 0) * 0.022 * Math.min(1, speed / 12), -0.03, 0.05);
   mesh.roll += (targetRoll - mesh.roll) * Math.min(1, dt * 7);
   mesh.pitch += (targetPitch - mesh.pitch) * Math.min(1, dt * 7);
   mesh.body.rotation.z = mesh.roll;
   mesh.body.rotation.x = mesh.pitch;
   mesh.body.position.y = Math.sin(st.x * 0.35 + st.z * 0.5) * 0.006;
-  // Ruedas: giro y dirección
+  // Ruedas: giro con el sentido de avance (hacia delante si avanza, atrás si marcha atrás)
+  // y dirección visual de las delanteras acompañando al volante (steer + = derecha).
+  const signed = st.forwardSpeed != null ? st.forwardSpeed : speed * (st.spinDir ?? 1);
   for (const w of mesh.wheels) {
-    w.spin.rotation.x += (speed / 0.35) * dt * (st.spinDir ?? 1);
+    w.spin.rotation.x += (signed / 0.35) * dt;
     w.rim.rotation.x = w.spin.rotation.x;
-    if (w.front) w.group.rotation.y = THREE.MathUtils.clamp(st.steer ?? 0, -0.55, 0.55);
+    if (w.front) w.group.rotation.y = THREE.MathUtils.clamp(-(st.steer ?? 0), -0.55, 0.55);
   }
+  // Volante de la cabina: gira con la dirección
+  if (mesh.cockpitWheel) mesh.cockpitWheel.rotation.z = THREE.MathUtils.clamp((st.steer ?? 0) * 2.3, -1.3, 1.3);
   // Luz de freno
   const braking = st.brake ?? 0;
   mesh.brake += (braking - mesh.brake) * Math.min(1, dt * 14);

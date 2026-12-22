@@ -415,6 +415,52 @@ export function windowsTexture(seed, palette, density = 0.55) {
   });
 }
 
+/** Cara de la llanta: radios y buje para que se vea girar la rueda. */
+export function wheelFaceTexture() {
+  return memo('wheel-face', () => {
+    const S = 128;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const cx = S / 2;
+    const cy = S / 2;
+    g.fillStyle = '#121419';
+    g.fillRect(0, 0, S, S);
+    g.fillStyle = '#1c1f26';
+    g.beginPath();
+    g.arc(cx, cy, 62, 0, Math.PI * 2);
+    g.fill();
+    // radio exterior
+    g.strokeStyle = '#c9ced8';
+    g.lineWidth = 9;
+    g.beginPath();
+    g.arc(cx, cy, 55, 0, Math.PI * 2);
+    g.stroke();
+    // 5 radios
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      g.strokeStyle = i === 0 ? '#e8edf5' : '#aeb6c4';
+      g.lineWidth = 9;
+      g.lineCap = 'round';
+      g.beginPath();
+      g.moveTo(cx + Math.cos(a) * 13, cy + Math.sin(a) * 13);
+      g.lineTo(cx + Math.cos(a) * 50, cy + Math.sin(a) * 50);
+      g.stroke();
+    }
+    // buje y una marca para distinguir el giro
+    g.fillStyle = '#d7dde8';
+    g.beginPath();
+    g.arc(cx, cy, 13, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = '#ff5a3c';
+    g.beginPath();
+    g.arc(cx + 36, cy, 5, 0, Math.PI * 2);
+    g.fill();
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+}
+
 /** Halo radial blando. */
 export function glowTexture() {
   return memo('glow', () => {

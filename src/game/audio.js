@@ -117,17 +117,21 @@ export class GameAudio {
     const t = this.ctx.currentTime;
     const speed = Math.max(0, s.speed || 0);
     const kmh = speed * 3.6;
-    // Marchas simuladas: la aguja sube y baja en cada cambio
-    const gearSpan = 38;
+    // Régimen del motor: 6 marchas simuladas, la aguja sube dentro de cada marcha,
+    // cae al cambiar y se dispara con el patinaje de rueda o el gas a fondo.
+    const load = Math.max(0, Math.min(1, s.throttle || 0));
+    const gearSpan = 28;
     const gear = Math.min(5, Math.floor(kmh / gearSpan));
-    const inGear = (kmh - gear * gearSpan) / gearSpan;
-    const rpm = 0.28 + inGear * 0.72 + (s.throttle || 0) * 0.08;
-    const base = 52 + rpm * 190 + (s.throttle || 0) * 22;
+    const inGear = Math.max(0, Math.min(1, (kmh - gear * gearSpan) / gearSpan));
+    const spin = Math.max(0, Math.min(1, s.wheelspin || 0));
+    const rpm = Math.min(1.25, 0.14 + inGear * 0.78 + load * 0.09 + spin * 0.32);
+    const base = 40 + rpm * 215 + load * 18 + spin * 26;
     const shiftCut = s.shiftCut ? 0.82 : 1;
-    this.osc1.frequency.setTargetAtTime(base * shiftCut, t, 0.035);
-    this.osc2.frequency.setTargetAtTime(base * 0.5 * shiftCut, t, 0.035);
-    this.engFilter.frequency.setTargetAtTime(380 + (s.throttle || 0) * 1700 + rpm * 600, t, 0.05);
-    const vol = s.active === false ? 0 : 0.06 + (s.throttle || 0) * 0.075 + Math.min(1, speed / 45) * 0.03;
+    this.osc1.frequency.setTargetAtTime(base * shiftCut, t, 0.03);
+    this.osc2.frequency.setTargetAtTime(base * 0.5 * shiftCut, t, 0.03);
+    this.engFilter.frequency.setTargetAtTime(300 + rpm * 1350 + load * 950, t, 0.045);
+    this.engFilter.Q.setTargetAtTime(1.4 + load * 1.1, t, 0.08);
+    const vol = s.active === false ? 0 : 0.045 + load * 0.085 + rpm * 0.035;
     this.engGain.gain.setTargetAtTime(vol, t, 0.06);
     const drift = Math.min(1, Math.max(0, s.slide || 0) + (s.wheelspin || 0) * 0.4);
     this.driftFilter.frequency.setTargetAtTime(700 + drift * 900 + speed * 6, t, 0.05);

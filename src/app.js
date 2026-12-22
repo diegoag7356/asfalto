@@ -78,6 +78,7 @@ export class App {
     this.map = null;
     this.modalKind = null;
     this.debugAuto = null;
+    this.camView = 'chase'; // 'chase' (persecución) | 'car' (desde dentro del coche)
     this.lastHeartbeat = 0;
     this.toastTimer = null;
     this.raceToastTimer = null;
@@ -108,6 +109,8 @@ export class App {
     this.renderSwatches();
     this.updateQualityLabel();
     this.updateMuteUi();
+    const camBtnInit = $('#btn-cam');
+    if (camBtnInit) camBtnInit.classList.toggle('active', this.camView === 'car');
     this.checkOnline();
     this.buildCreateGrid();
     this.setAttract('neon', LANDSCAPES.neon.previewSeed, true);
@@ -356,6 +359,7 @@ export class App {
     $('#btn-look').addEventListener('pointerup', endLook);
     $('#btn-look').addEventListener('pointercancel', endLook);
     $('#btn-look').addEventListener('pointerleave', endLook);
+    $('#btn-cam').addEventListener('click', () => this.toggleCamView());
 
     // Resultados
     $('#btn-rematch').addEventListener('click', () => this.onRematch());
@@ -368,6 +372,13 @@ export class App {
       if (this.modalKind === 'pause-online') return;
       this.closeModal();
     });
+  }
+
+  /** Alterna entre cámara de persecución y vista desde dentro del coche (tecla V o botón CÁM). */
+  toggleCamView() {
+    this.camView = this.camView === 'car' ? 'chase' : 'car';
+    const btn = $('#btn-cam');
+    if (btn) btn.classList.toggle('active', this.camView === 'car');
   }
 
   async copyText(text) {
@@ -405,6 +416,8 @@ export class App {
         else this.openPause();
       } else if (code === 'KeyR' && !this.paused && this.sim) {
         this.sim.unstuckLocal();
+      } else if (code === 'KeyV' && this.sim) {
+        this.toggleCamView();
       }
     } else if (code === 'Escape' && this.modalKind) {
       this.closeModal();
@@ -1038,8 +1051,19 @@ export class App {
     }
     this.renderer.syncCars(sim.racers, { localId: this.me.id, dt });
     const local = sim.local;
-    const camMode = sim.state === 'countdown' || local.finished ? 'orbit' : this.input.lookBack() ? 'lookback' : 'chase';
-    this.renderer.render(dt, this.time, { mode: camMode, local: { x: local.x, z: local.z, heading: local.heading, speed: local.speed } });
+    const car = local.car;
+    const camMode = sim.state === 'countdown' || local.finished ? 'orbit' : this.input.lookBack() ? 'lookback' : this.camView === 'car' ? 'car' : 'chase';
+    this.renderer.render(dt, this.time, {
+      mode: camMode,
+      local: {
+        x: local.x,
+        z: local.z,
+        heading: local.heading,
+        speed: local.speed,
+        ax: car ? car.axBody : 0,
+        lat: car ? local.speed * car.yawRate : 0,
+      },
+    });
     this.updateCountdownUi();
     this.updateHud();
   }
