@@ -2,7 +2,7 @@
 
 Carreras arcade online en el navegador. Cada sala genera su propio circuito a partir de una semilla; todos corren a la vez, cada uno en su pantalla, con 8 coches (humanos + bots), 3 vueltas y un tope de 5 minutos.
 
-**Juego publicado:** https://asfalto.vercel.app
+**Juego publicado:** https://asfalto-sigma.vercel.app · **Código:** https://github.com/diegoag7356/asfalto
 
 ## Qué incluye
 
@@ -63,26 +63,7 @@ src/game/             carrera, IA, render, mundo 3D, texturas, coche, audio, ent
 src/net/              cliente Supabase y sala (Presence + Broadcast)
 src/ui/helpers.js     utilidades DOM y mapas
 tests/                pruebas Vitest
-shots/                capturas del juego
 ```
-
-## Capturas
-
-| Portada | Paisajes |
-| --- | --- |
-| ![Portada](shots/01-menu.png) | ![Paisajes](shots/02-paisajes.png) |
-
-| Vestíbulo | Carrera |
-| --- | --- |
-| ![Vestíbulo](shots/05-sala.png) | ![Carrera](shots/03-carrera.png) |
-
-| Salida (cuenta atrás) | Podio |
-| --- | --- |
-| ![Salida](shots/03a-salida.png) | ![Podio](shots/04-podio.png) |
-
-| Resultados online (anfitrión) |
-| --- |
-| ![Resultados online](shots/07-online-resultados.png) |
 
 ## Límites conocidos
 
