@@ -44,6 +44,14 @@ export class GameRenderer {
 
   _initRenderer() {
     const q = QUALITY_PRESETS[this.quality];
+    // Al reconstruir (cambio de calidad con/sin antialias) quita luces y FX antiguos
+    if (this.hemi) this.scene.remove(this.hemi);
+    if (this.sun) {
+      this.scene.remove(this.sun);
+      this.scene.remove(this.sun.target);
+    }
+    if (this.fxGroup) this.scene.remove(this.fxGroup);
+    this.smokes = [];
     if (this.renderer) {
       this.renderer.dispose();
       if (this.canvas && this.canvas.parentNode) this.canvas.parentNode.removeChild(this.canvas);
@@ -172,8 +180,7 @@ export class GameRenderer {
     if (!this.envCache.has(this.landscape)) this.envCache.set(this.landscape, this._makeEnvironment(this.landscape));
     this.scene.environment = this.envCache.get(this.landscape);
     this.scene.background = new THREE.Color(th.fog.color);
-    const fogScale = q.id === 'low' ? 0.72 : 1;
-    this.scene.fog = new THREE.Fog(th.fog.color, th.fog.near * 0.8, th.fog.far * fogScale);
+    this.scene.fog = new THREE.Fog(th.fog.color, th.fog.near * 0.85, th.fog.far);
 
     this.renderer.toneMappingExposure = th.exposure;
     this.hemi.color.set(th.hemi.sky);

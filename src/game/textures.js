@@ -26,32 +26,100 @@ function tex(c, { repeat = true, srgb = true } = {}) {
   return t;
 }
 
-/** Asfalto: ruido gris con grano fino y alguna junta. */
+/** Asfalto: grano grueso, parches, huellas de rueda y grietas. */
 export function asphaltTexture() {
   return memo('asphalt', () => {
-    const c = canvas(256, 256);
+    const S = 512;
+    const c = canvas(S, S);
     const g = c.getContext('2d');
     const rng = new Rng('asfalto-tex');
-    g.fillStyle = '#9a9a9e';
-    g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 9000; i++) {
-      const v = 110 + Math.floor(rng.next() * 90);
-      g.fillStyle = `rgba(${v},${v},${v + 4},${0.25 + rng.next() * 0.35})`;
-      const s = rng.next() < 0.85 ? 1 : 2;
-      g.fillRect(Math.floor(rng.next() * 256), Math.floor(rng.next() * 256), s, s);
-    }
-    // vetas suaves
-    for (let i = 0; i < 14; i++) {
-      g.strokeStyle = `rgba(60,60,66,${0.05 + rng.next() * 0.08})`;
-      g.lineWidth = 1 + rng.next() * 2;
+    g.fillStyle = '#b0b0b4';
+    g.fillRect(0, 0, S, S);
+    // parches grandes de tono distinto (tramos reparados / desgaste)
+    for (let i = 0; i < 26; i++) {
+      const v = rng.next() < 0.5 ? 70 : 210;
+      g.fillStyle = `rgba(${v},${v},${v + 3},${0.05 + rng.next() * 0.07})`;
       g.beginPath();
-      const x = rng.next() * 256;
-      g.moveTo(x, 0);
-      g.bezierCurveTo(x + rng.next() * 30 - 15, 90, x + rng.next() * 30 - 15, 170, x + rng.next() * 20 - 10, 256);
+      g.ellipse(rng.next() * S, rng.next() * S, 30 + rng.next() * 90, 18 + rng.next() * 60, rng.next() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    // huellas de rueda más claras y pulidas (a lo largo de la pista)
+    for (const cx of [0.3, 0.7]) {
+      const grd = g.createLinearGradient((cx - 0.075) * S, 0, (cx + 0.075) * S, 0);
+      grd.addColorStop(0, 'rgba(225,225,230,0)');
+      grd.addColorStop(0.5, 'rgba(225,225,230,0.2)');
+      grd.addColorStop(1, 'rgba(225,225,230,0)');
+      g.fillStyle = grd;
+      g.fillRect((cx - 0.075) * S, 0, 0.15 * S, S);
+    }
+    // grano de árido: miles de piedrecitas oscuras y claras
+    for (let i = 0; i < 30000; i++) {
+      const dark = rng.next() < 0.55;
+      const v = dark ? 60 + Math.floor(rng.next() * 70) : 165 + Math.floor(rng.next() * 80);
+      g.fillStyle = `rgba(${v},${v},${v + 4},${0.22 + rng.next() * 0.4})`;
+      const s = rng.next() < 0.82 ? 1 : 2 + (rng.next() < 0.15 ? 1 : 0);
+      g.fillRect(Math.floor(rng.next() * S), Math.floor(rng.next() * S), s, s);
+    }
+    // grietas finas y juntas de alquitrán
+    for (let i = 0; i < 9; i++) {
+      g.strokeStyle = `rgba(26,26,30,${0.28 + rng.next() * 0.3})`;
+      g.lineWidth = 0.8 + rng.next() * 1.6;
+      g.beginPath();
+      let x = rng.next() * S;
+      let y = rng.next() * S;
+      g.moveTo(x, y);
+      for (let k = 0; k < 7; k++) {
+        x += rng.float(-22, 22);
+        y += rng.float(8, 42);
+        g.lineTo(x, y);
+      }
       g.stroke();
     }
-    const t = tex(c);
-    return t;
+    for (let i = 0; i < 6; i++) {
+      g.strokeStyle = `rgba(40,40,46,${0.18 + rng.next() * 0.16})`;
+      g.lineWidth = 2 + rng.next() * 3;
+      g.beginPath();
+      const y = rng.next() * S;
+      g.moveTo(0, y);
+      g.bezierCurveTo(S * 0.3, y + rng.float(-8, 8), S * 0.7, y + rng.float(-8, 8), S, y + rng.float(-6, 6));
+      g.stroke();
+    }
+    // vetas suaves longitudinales
+    for (let i = 0; i < 18; i++) {
+      g.strokeStyle = `rgba(70,70,76,${0.05 + rng.next() * 0.08})`;
+      g.lineWidth = 1 + rng.next() * 3;
+      g.beginPath();
+      const x = rng.next() * S;
+      g.moveTo(x, 0);
+      g.bezierCurveTo(x + rng.float(-16, 16), S * 0.35, x + rng.float(-16, 16), S * 0.7, x + rng.float(-10, 10), S);
+      g.stroke();
+    }
+    return tex(c);
+  });
+}
+
+/** Mapa de aspereza del asfalto: manchas pulidas (oscuras) y zonas rugosas (claras). */
+export function asphaltRoughTexture() {
+  return memo('asphalt-rough', () => {
+    const S = 256;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const rng = new Rng('asfalto-rough');
+    g.fillStyle = 'rgb(190,190,190)';
+    g.fillRect(0, 0, S, S);
+    for (let i = 0; i < 34; i++) {
+      const v = rng.next() < 0.58 ? 70 + Math.floor(rng.next() * 60) : 220 + Math.floor(rng.next() * 30);
+      g.fillStyle = `rgba(${v},${v},${v},${0.16 + rng.next() * 0.22})`;
+      g.beginPath();
+      g.ellipse(rng.next() * S, rng.next() * S, 16 + rng.next() * 46, 10 + rng.next() * 30, rng.next() * 3, 0, Math.PI * 2);
+      g.fill();
+    }
+    for (let i = 0; i < 5000; i++) {
+      const v = 120 + Math.floor(rng.next() * 120);
+      g.fillStyle = `rgba(${v},${v},${v},0.22)`;
+      g.fillRect(Math.floor(rng.next() * S), Math.floor(rng.next() * S), 1, 1);
+    }
+    return tex(c, { srgb: false });
   });
 }
 
@@ -72,37 +140,250 @@ export function checkerTexture(cols = 10, rows = 2) {
   });
 }
 
-/** Muro de protección con rayas del tema. */
+/** Muro / valla: paneles con juntas, rayas del tema, óxido, tornillos y brillo. */
 export function wallTexture(theme) {
   return memo(`wall-${theme.id}`, () => {
-    const c = canvas(512, 64);
+    const W = 512;
+    const H = 128;
+    const c = canvas(W, H);
     const g = c.getContext('2d');
     const rng = new Rng(`wall-${theme.id}`);
+    const base = new THREE.Color(theme.wall.color);
+    const rust = theme.wall.rust || '#7a4630';
     g.fillStyle = theme.wall.color;
-    g.fillRect(0, 0, 512, 64);
-    const stripes = theme.wall.style === 'neon' ? 3 : 6;
+    g.fillRect(0, 0, W, H);
+    // degradado vertical: luz arriba, suciedad abajo
+    const vg = g.createLinearGradient(0, 0, 0, H);
+    vg.addColorStop(0, `rgba(255,255,255,${0.16 + base.r * 0.1})`);
+    vg.addColorStop(0.35, 'rgba(255,255,255,0.03)');
+    vg.addColorStop(1, 'rgba(0,0,0,0.42)');
+    g.fillStyle = vg;
+    g.fillRect(0, 0, W, H);
+    // franja pintada del tema
+    const stripes = theme.wall.style === 'neon' ? 4 : 4;
     for (let i = 0; i < stripes; i++) {
-      const x = (i / stripes) * 512;
-      const w = (512 / stripes) * (theme.wall.style === 'neon' ? 0.22 : 0.5);
+      const x = (i / stripes) * W;
+      const w = (W / stripes) * (theme.wall.style === 'neon' ? 0.2 : 0.46);
       g.fillStyle = theme.wall.style === 'neon' ? theme.accents[i % theme.accents.length] : theme.wall.stripe;
-      g.globalAlpha = theme.wall.style === 'stripes' ? 0.92 : 0.85;
+      g.globalAlpha = theme.wall.style === 'stripes' ? 0.92 : 0.82;
       g.save();
-      g.translate(x + w / 2, 32);
-      g.transform(1, 0, -0.35, 1, 0, 0);
-      g.fillRect(-w / 2, -40, w, 80);
+      g.translate(x + w / 2, H / 2);
+      g.transform(1, 0, -0.4, 1, 0, 0);
+      g.fillRect(-w / 2, -H, w, H * 2);
       g.restore();
     }
     g.globalAlpha = 1;
-    // Suciedad y remaches
-    for (let i = 0; i < 160; i++) {
-      g.fillStyle = `rgba(0,0,0,${0.04 + rng.next() * 0.1})`;
-      g.fillRect(rng.next() * 512, rng.next() * 64, 2 + rng.next() * 14, 1 + rng.next() * 2);
+    // juntas de panel cada 64 px y remaches
+    for (let x = 0; x <= W; x += 64) {
+      g.fillStyle = 'rgba(0,0,0,0.5)';
+      g.fillRect(x - 1, 0, 2.5, H);
+      g.fillStyle = 'rgba(255,255,255,0.14)';
+      g.fillRect(x + 2, 0, 1.2, H);
+      for (const y of [12, 42, 84, 114]) {
+        g.fillStyle = 'rgba(12,12,16,0.75)';
+        g.beginPath();
+        g.arc(x + 8, y, 2.6, 0, Math.PI * 2);
+        g.fill();
+        g.fillStyle = 'rgba(255,255,255,0.35)';
+        g.beginPath();
+        g.arc(x + 7.2, y - 0.8, 1.1, 0, Math.PI * 2);
+        g.fill();
+      }
     }
-    g.fillStyle = 'rgba(0,0,0,0.35)';
-    g.fillRect(0, 0, 512, 5);
-    g.fillStyle = 'rgba(255,255,255,0.12)';
-    g.fillRect(0, 8, 512, 2);
+    // óxido: chorretones desde arriba y manchas abajo
+    g.save();
+    g.globalCompositeOperation = 'source-over';
+    for (let i = 0; i < 22; i++) {
+      const x = rng.next() * W;
+      const len = 22 + rng.next() * 86;
+      const w = 2 + rng.next() * 6;
+      const gr = g.createLinearGradient(0, 4, 0, len);
+      gr.addColorStop(0, rust);
+      gr.addColorStop(0.5, 'rgba(120,62,32,0.28)');
+      gr.addColorStop(1, 'rgba(120,62,32,0)');
+      g.fillStyle = gr;
+      g.globalAlpha = 0.3 + rng.next() * 0.4;
+      g.fillRect(x, 3, w, len);
+    }
+    for (let i = 0; i < 26; i++) {
+      g.fillStyle = rust;
+      g.globalAlpha = 0.12 + rng.next() * 0.24;
+      g.beginPath();
+      g.ellipse(rng.next() * W, H - rng.next() * 22, 4 + rng.next() * 14, 2 + rng.next() * 5, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.restore();
+    // arañazos y desconchones
+    for (let i = 0; i < 70; i++) {
+      g.strokeStyle = rng.next() < 0.5 ? 'rgba(255,255,255,0.16)' : `rgba(0,0,0,${0.14 + rng.next() * 0.2})`;
+      g.lineWidth = 0.6 + rng.next() * 1.2;
+      g.beginPath();
+      const x = rng.next() * W;
+      const y = rng.next() * H;
+      g.moveTo(x, y);
+      g.lineTo(x + rng.float(-16, 16), y + rng.float(-5, 5));
+      g.stroke();
+    }
+    // brillo superior y sombra de anclaje
+    g.fillStyle = 'rgba(255,255,255,0.28)';
+    g.fillRect(0, 0, W, 4);
+    g.fillStyle = 'rgba(0,0,0,0.4)';
+    g.fillRect(0, H - 6, W, 6);
     return tex(c);
+  });
+}
+
+/** Chapa de los rails metálicos: brillo, franjas del tema y algo de óxido. */
+export function railTexture(theme) {
+  return memo(`rail-${theme.id}`, () => {
+    const W = 256;
+    const H = 32;
+    const c = canvas(W, H);
+    const g = c.getContext('2d');
+    const rng = new Rng(`rail-${theme.id}`);
+    const hg = g.createLinearGradient(0, 0, 0, H);
+    hg.addColorStop(0, '#f2f5fa');
+    hg.addColorStop(0.28, '#b9c0cc');
+    hg.addColorStop(0.55, '#7d8593');
+    hg.addColorStop(0.8, '#aab1bd');
+    hg.addColorStop(1, '#4d5460');
+    g.fillStyle = hg;
+    g.fillRect(0, 0, W, H);
+    if (theme.wall.style === 'neon') {
+      for (let x = 0; x < W; x += 64) {
+        g.fillStyle = theme.accents[(x / 64) % theme.accents.length];
+        g.globalAlpha = 0.75;
+        g.fillRect(x, 9, 38, 7);
+      }
+    } else {
+      for (let x = 0; x < W; x += 64) {
+        g.fillStyle = theme.wall.stripe;
+        g.globalAlpha = 0.8;
+        g.fillRect(x, 10, 26, 12);
+      }
+    }
+    g.globalAlpha = 1;
+    for (let i = 0; i < 22; i++) {
+      g.fillStyle = theme.wall.rust || '#7a4630';
+      g.globalAlpha = 0.14 + rng.next() * 0.25;
+      g.beginPath();
+      g.ellipse(rng.next() * W, rng.next() * H, 3 + rng.next() * 9, 1.5 + rng.next() * 3, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    g.fillStyle = 'rgba(255,255,255,0.55)';
+    g.fillRect(0, 2, W, 2);
+    return tex(c);
+  });
+}
+
+/** Terreno: hierba, arena, cemento o gravilla según el paisaje. */
+export function groundTexture(kind = 'grass') {
+  return memo(`ground-${kind}`, () => {
+    const S = 256;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const rng = new Rng(`ground-${kind}`);
+    if (kind === 'desert') {
+      g.fillStyle = '#e8c89c';
+      g.fillRect(0, 0, S, S);
+      for (let i = 0; i < 26; i++) {
+        const v = rng.next() < 0.5 ? 200 : 255;
+        g.fillStyle = `rgba(${v},${Math.floor(v * 0.86)},${Math.floor(v * 0.66)},${0.1 + rng.next() * 0.16})`;
+        g.beginPath();
+        g.ellipse(rng.next() * S, rng.next() * S, 18 + rng.next() * 50, 8 + rng.next() * 22, rng.float(-0.4, 0.4), 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 16; i++) {
+        g.strokeStyle = `rgba(150,108,70,${0.16 + rng.next() * 0.16})`;
+        g.lineWidth = 1.4 + rng.next() * 2;
+        g.beginPath();
+        const y = rng.next() * S;
+        g.moveTo(-4, y);
+        g.bezierCurveTo(S * 0.3, y + rng.float(-10, 10), S * 0.7, y + rng.float(-10, 10), S + 4, y + rng.float(-6, 6));
+        g.stroke();
+      }
+      for (let i = 0; i < 5200; i++) {
+        const v = 150 + Math.floor(rng.next() * 105);
+        g.fillStyle = `rgba(${v},${Math.floor(v * 0.85)},${Math.floor(v * 0.62)},${0.18 + rng.next() * 0.25})`;
+        g.fillRect(Math.floor(rng.next() * S), Math.floor(rng.next() * S), 1 + (rng.next() < 0.2 ? 1 : 0), 1);
+      }
+    } else if (kind === 'city') {
+      g.fillStyle = '#bfc3cb';
+      g.fillRect(0, 0, S, S);
+      for (let i = 0; i < 24; i++) {
+        const v = rng.next() < 0.55 ? 70 : 230;
+        g.fillStyle = `rgba(${v},${v},${v + 4},${0.06 + rng.next() * 0.12})`;
+        g.beginPath();
+        g.ellipse(rng.next() * S, rng.next() * S, 20 + rng.next() * 60, 12 + rng.next() * 34, rng.next() * 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      g.strokeStyle = 'rgba(40,42,50,0.34)';
+      g.lineWidth = 2;
+      for (let k = 0; k <= S; k += 64) {
+        g.beginPath();
+        g.moveTo(k, 0);
+        g.lineTo(k, S);
+        g.moveTo(0, k);
+        g.lineTo(S, k);
+        g.stroke();
+      }
+      for (let i = 0; i < 6000; i++) {
+        const v = 110 + Math.floor(rng.next() * 120);
+        g.fillStyle = `rgba(${v},${v},${v + 3},${0.14 + rng.next() * 0.22})`;
+        g.fillRect(Math.floor(rng.next() * S), Math.floor(rng.next() * S), 1 + (rng.next() < 0.2 ? 1 : 0), 1);
+      }
+    } else if (kind === 'gravel') {
+      g.fillStyle = '#b5b0a6';
+      g.fillRect(0, 0, S, S);
+      for (let i = 0; i < 9000; i++) {
+        const v = rng.next() < 0.5 ? 70 + Math.floor(rng.next() * 60) : 170 + Math.floor(rng.next() * 70);
+        g.fillStyle = `rgba(${v},${v - 4},${v - 10},${0.3 + rng.next() * 0.4})`;
+        g.beginPath();
+        g.arc(rng.next() * S, rng.next() * S, 0.8 + rng.next() * 1.9, 0, Math.PI * 2);
+        g.fill();
+      }
+    } else {
+      // hierba
+      g.fillStyle = '#c2cfb4';
+      g.fillRect(0, 0, S, S);
+      for (let i = 0; i < 30; i++) {
+        const v = rng.next() < 0.5 ? 140 : 236;
+        g.fillStyle = `rgba(${Math.floor(v * 0.86)},${v},${Math.floor(v * 0.72)},${0.1 + rng.next() * 0.18})`;
+        g.beginPath();
+        g.ellipse(rng.next() * S, rng.next() * S, 16 + rng.next() * 50, 10 + rng.next() * 30, rng.next() * 3, 0, Math.PI * 2);
+        g.fill();
+      }
+      for (let i = 0; i < 14000; i++) {
+        const v = 105 + Math.floor(rng.next() * 130);
+        g.fillStyle = `rgba(${Math.floor(v * 0.8)},${v},${Math.floor(v * 0.66)},${0.22 + rng.next() * 0.35})`;
+        const x = rng.next() * S;
+        const y = rng.next() * S;
+        g.fillRect(x, y, 1, 2 + (rng.next() < 0.3 ? 2 : 0));
+      }
+    }
+    const t = tex(c);
+    if (kind !== 'gravel') t.repeat.set(46, 46);
+    return t;
+  });
+}
+
+/** Mancha blanda oscura para la sombra pegada bajo el coche. */
+export function shadowTexture() {
+  return memo('shadow-blob', () => {
+    const S = 128;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grd.addColorStop(0, 'rgba(0,0,0,0.92)');
+    grd.addColorStop(0.45, 'rgba(0,0,0,0.8)');
+    grd.addColorStop(0.72, 'rgba(0,0,0,0.38)');
+    grd.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, S, S);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
   });
 }
 

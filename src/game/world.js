@@ -23,6 +23,9 @@ export function skyMaterial(th) {
       uStars: { value: s.stars },
       uSunSize: { value: s.sunSize },
       uTime: { value: 0 },
+      uFog: { value: new THREE.Color(th.fog.color) },
+      uCloudAmt: { value: s.clouds ?? 0.4 },
+      uCloudCol: { value: new THREE.Color(s.cloudColor ?? '#9fb4cc') },
     },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
@@ -34,38 +37,75 @@ export function skyMaterial(th) {
       }
     `,
     fragmentShader: /* glsl */ `
-      uniform vec3 uTop, uHorizon, uGlow, uGround, uSun, uGlowDir;
-      uniform float uStars, uSunSize, uTime;
+      uniform vec3 uTop, uHorizon, uGlow, uGround, uSun, uGlowDir, uFog, uCloudCol;
+      uniform float uStars, uSunSize, uTime, uCloudAmt;
       varying vec3 vDir;
       float hash(vec3 p) {
         p = fract(p * 0.3183099 + vec3(0.1, 0.2, 0.3));
         p *= 17.0;
         return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
       }
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), u.x), mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), u.x), u.y);
+      }
+      float fbm(vec2 p) {
+        float a = 0.55;
+        float s = 0.0;
+        for (int i = 0; i < 3; i++) {
+          s += a * vnoise(p);
+          p = p * 2.07 + vec2(13.0, 7.0);
+          a *= 0.5;
+        }
+        return s;
+      }
       void main() {
         vec3 d = normalize(vDir);
         float h = d.y;
         vec3 col = mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.46));
-        col = mix(col, uGround, smoothstep(0.0, -0.14, h));
         vec3 gd = normalize(uGlowDir);
         float sd = max(dot(d, gd), 0.0);
-        // resplandor en el horizonte
-        col += uGlow * pow(sd, 5.0) * (1.0 - smoothstep(0.0, 0.38, abs(h))) * 0.55;
-        col += uGlow * pow(sd, 28.0) * 0.55;
+        // banda de luz extra pegada al horizonte
+        float band = 1.0 - smoothstep(0.0, 0.2, abs(h));
+        col += uGlow * band * 0.16;
+        col += uGlow * pow(sd, 3.0) * band * 0.42;
+        // neblina del horizonte = color del fog (empalma con el terreno)
+        float haze = (1.0 - smoothstep(-0.015, 0.13, h)) * 0.9;
+        col = mix(col, uFog + uGlow * 0.08 * smoothstep(0.9, 0.0, abs(h - 0.03)), haze);
+        col += uGlow * pow(sd, 20.0) * 0.55;
+        // nubes procedurales
+        float cloud = 0.0;
+        if (uCloudAmt > 0.01 && h > 0.012) {
+          vec2 cp = d.xz / (h + 0.24);
+          float n = fbm(cp * 2.3 + vec2(uTime * 0.004, 0.0));
+          float n2 = fbm(cp * 5.1 + vec2(3.7, uTime * 0.007));
+          cloud = smoothstep(0.5, 0.86, n * 0.74 + n2 * 0.26) * uCloudAmt * smoothstep(0.012, 0.14, h);
+          vec3 ccol = mix(uCloudCol, uGlow, pow(sd, 2.0) * 0.55);
+          ccol = mix(ccol, uFog, 0.35);
+          col = mix(col, ccol, cloud * 0.88);
+        }
         // disco solar / lunar
         float ang = acos(clamp(sd, -1.0, 1.0));
         float disc = 1.0 - smoothstep(uSunSize * 0.82, uSunSize, ang);
         col = mix(col, uSun * 2.6, disc * step(0.001, uSunSize));
         col += uSun * (1.0 - smoothstep(0.0, uSunSize * 3.2, ang)) * 0.45 * step(0.001, uSunSize);
-        // estrellas
+        // estrellas (se tapan con las nubes)
         if (uStars > 0.01 && h > 0.02) {
           vec3 sp = d * 260.0;
           vec3 ip = floor(sp);
           float r = hash(ip);
           float tw = 0.65 + 0.35 * sin(uTime * 1.7 + r * 50.0);
           float star = step(0.9968, r) * tw;
-          col += vec3(0.75, 0.85, 1.0) * star * uStars * smoothstep(0.02, 0.25, h) * 1.6;
+          col += vec3(0.75, 0.85, 1.0) * star * uStars * smoothstep(0.02, 0.25, h) * 1.6 * (1.0 - cloud * 0.85);
         }
+        col = mix(col, uGround, smoothstep(0.0, -0.14, h));
         gl_FragColor = vec4(col, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -238,13 +278,28 @@ function flatMatrix(track, s, lateral, y, latFlip = 1) {
 
 // ---------- piezas del mundo ------------------------------------------------
 
-function addRoad(group, track, th, q) {
+function addRoad(group, track, th, q, rng) {
   const hw = track.halfWidth;
-  // Asfalto
+  // Arcén de gravilla / arena entre la calzada y la valla
+  const shMat = new THREE.MeshStandardMaterial({
+    color: th.shoulder?.color || '#3a3f45',
+    map: T.groundTexture('gravel'),
+    roughness: th.shoulder?.roughness ?? 0.95,
+    metalness: 0.02,
+  });
+  for (const side of [-1, 1]) {
+    const a = side * (hw - 0.02);
+    const b = side * (hw + track.wallMargin + 0.12);
+    const sh = new THREE.Mesh(ribbonFull(track, Math.min(a, b), Math.max(a, b), 0.012, 5), shMat);
+    sh.receiveShadow = true;
+    group.add(sh);
+  }
+  // Asfalto con textura de grano y mapa de aspereza (manchas pulidas / rugosas)
   const roadMat = new THREE.MeshStandardMaterial({
     color: th.road.color,
     map: T.asphaltTexture(),
-    roughness: th.road.roughness,
+    roughnessMap: T.asphaltRoughTexture(),
+    roughness: 1.0,
     metalness: th.road.metalness,
     envMapIntensity: th.road.env,
   });
@@ -253,17 +308,21 @@ function addRoad(group, track, th, q) {
   road.receiveShadow = true;
   group.add(road);
 
-  // Líneas de borde
+  // Marcas discontinuas del centro
+  const dashMat = new THREE.MeshBasicMaterial({ color: '#d6dde8', side: THREE.DoubleSide });
+  group.add(new THREE.Mesh(dashedCenterLine(track), dashMat));
+
+  // Líneas de borde (banda blanca)
   const lineMat = new THREE.MeshStandardMaterial({
-    color: '#dfe6ee',
-    roughness: 0.5,
+    color: '#e6ecf4',
+    roughness: 0.42,
     metalness: 0.1,
-    emissive: '#9fb4cc',
-    emissiveIntensity: 0.22,
+    emissive: '#a9bdd6',
+    emissiveIntensity: 0.38,
   });
   for (const side of [-1, 1]) {
-    const a = side * (hw - 0.3);
-    const b = side * (hw - 0.1);
+    const a = side * (hw - 0.34);
+    const b = side * (hw - 0.08);
     const line = new THREE.Mesh(ribbonFull(track, Math.min(a, b), Math.max(a, b), 0.035, 4), lineMat);
     line.receiveShadow = true;
     group.add(line);
@@ -288,35 +347,8 @@ function addRoad(group, track, th, q) {
     }
   }
 
-  // Muros de protección
-  const wallMat = new THREE.MeshStandardMaterial({
-    map: T.wallTexture(th),
-    roughness: 0.6,
-    metalness: 0.12,
-    side: THREE.DoubleSide,
-    emissive: th.wall.style === 'neon' ? th.wall.stripe : '#000000',
-    emissiveIntensity: th.wall.style === 'neon' ? 0.18 : 0,
-  });
-  const wallH = 1.12;
-  for (const side of [-1, 1]) {
-    const lat = side * (hw + track.wallMargin);
-    const wall = new THREE.Mesh(wallRibbon(track, lat, 0, wallH, 8.5), wallMat);
-    wall.receiveShadow = true;
-    group.add(wall);
-    // Remate superior del muro
-    const cap = new THREE.Mesh(ribbonFull(track, lat - 0.16, lat + 0.16, wallH + 0.015, 4), new THREE.MeshStandardMaterial({ color: '#1c1f26', roughness: 0.5, metalness: 0.4 }));
-    group.add(cap);
-    // Línea LED en los temas de neón / costa
-    if (th.wall.style === 'neon' || th.id === 'costa') {
-      const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(th.wall.stripe).multiplyScalar(2.2), toneMapped: false });
-      const led = new THREE.Mesh(ribbonFull(track, lat - 0.06, lat + 0.06, wallH + 0.04, 4), ledMat);
-      led.rotation.z = 0;
-      group.add(led);
-      // segunda cinta de luz en el muro interior
-      const led2 = new THREE.Mesh(ribbonFull(track, lat - side * 0.02 - 0.03, lat - side * 0.02 + 0.03, 0.12, 4), ledMat);
-      group.add(led2);
-    }
-  }
+  // Valla de borde: zócalo con óxido, doble rail metálico y postes
+  addBarrier(group, track, th, q, rng);
 
   // Línea de meta a cuadros
   const finishMat = new THREE.MeshBasicMaterial({ map: T.checkerTexture(14, 2), toneMapped: true, side: THREE.DoubleSide });
@@ -333,6 +365,112 @@ function addRoad(group, track, th, q) {
     group.add(mark);
   }
   void q;
+}
+
+/** Línea central discontinua: una sola malla con todos los tramos. */
+function dashedCenterLine(track, { dash = 3.2, gap = 4.8, width = 0.2, y = 0.036 } = {}) {
+  const L = track.length;
+  const pos = [];
+  const idx = [];
+  let v = 0;
+  const period = dash + gap;
+  for (let s = 3; s + dash < L - 3; s += period) {
+    const a = pointAt(track, s, 0);
+    const b = pointAt(track, s + dash, 0);
+    const hw2 = width / 2;
+    pos.push(
+      a.x - a.nx * hw2, y, a.z - a.nz * hw2,
+      a.x + a.nx * hw2, y, a.z + a.nz * hw2,
+      b.x - b.nx * hw2, y, b.z - b.nz * hw2,
+      b.x + b.nx * hw2, y, b.z + b.nz * hw2,
+    );
+    idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+    v += 4;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx);
+  const nrm = new Float32Array(pos.length);
+  for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+  geo.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  return geo;
+}
+
+/** Valla perimetral: zócalo texturizado (óxido, rayas, remaches), doble rail y postes. */
+function addBarrier(group, track, th, q, rng) {
+  const wallLat = track.halfWidth + track.wallMargin;
+  const wallMat = new THREE.MeshStandardMaterial({
+    map: T.wallTexture(th),
+    roughness: 0.52,
+    metalness: 0.34,
+    side: THREE.DoubleSide,
+    emissive: th.wall.style === 'neon' ? th.wall.stripe : '#000000',
+    emissiveIntensity: th.wall.style === 'neon' ? 0.16 : 0,
+  });
+  const railMat = new THREE.MeshStandardMaterial({
+    map: T.railTexture(th),
+    roughness: 0.32,
+    metalness: 0.74,
+    envMapIntensity: 1.2,
+    side: THREE.DoubleSide,
+  });
+  const capMat = new THREE.MeshStandardMaterial({ color: '#1c1f26', roughness: 0.4, metalness: 0.5 });
+  for (const side of [-1, 1]) {
+    const lat = side * wallLat;
+    // zócalo (hormigón / panel con publicidad)
+    const plinth = new THREE.Mesh(wallRibbon(track, lat, 0, 0.62, 8.5), wallMat);
+    plinth.receiveShadow = true;
+    group.add(plinth);
+    // doble rail metálico
+    for (const [y0, y1] of [[0.68, 0.82], [0.93, 1.1]]) {
+      const rail = new THREE.Mesh(wallRibbon(track, lat, y0, y1, 9), railMat);
+      rail.receiveShadow = true;
+      group.add(rail);
+    }
+    // remate superior
+    const cap = new THREE.Mesh(ribbonFull(track, lat - 0.13, lat + 0.13, 1.12, 4), capMat);
+    group.add(cap);
+    // línea LED en los temas de neón / costa
+    if (th.wall.style === 'neon' || th.id === 'costa') {
+      const ledMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(th.wall.stripe).multiplyScalar(2.2), toneMapped: false });
+      const led = new THREE.Mesh(ribbonFull(track, lat - 0.07, lat + 0.07, 1.15, 4), ledMat);
+      group.add(led);
+      // segunda cinta de luz en el zócalo
+      const led2 = new THREE.Mesh(ribbonFull(track, lat - side * 0.06 - 0.025, lat - side * 0.06 + 0.025, 0.2, 4), ledMat);
+      group.add(led2);
+    }
+  }
+  // Postes (una sola malla instanciada; densidad según calidad)
+  const step = q.id === 'low' ? 6.5 : q.id === 'medium' ? 5 : 4;
+  const L = track.length;
+  const n = Math.max(2, Math.floor(L / step));
+  const postMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.52, metalness: 0.55 });
+  const posts = new THREE.InstancedMesh(new THREE.BoxGeometry(0.16, 1.16, 0.2), postMat, n * 2);
+  const dummy = new THREE.Object3D();
+  const steel = new THREE.Color('#3a3f48');
+  const rust = new THREE.Color(th.wall.rust || '#7a4630');
+  const tmpCol = new THREE.Color();
+  let pi = 0;
+  for (let k = 0; k < n; k++) {
+    const s = (k / n) * L;
+    for (const side of [-1, 1]) {
+      const p = pointAt(track, s, side * (wallLat + 0.05));
+      dummy.position.set(p.x, 0.6, p.z);
+      dummy.rotation.set(0, Math.PI / 2 - p.heading, 0);
+      dummy.scale.set(1, 1, 1);
+      dummy.updateMatrix();
+      posts.setMatrixAt(pi, dummy.matrix);
+      if (rng.next() < 0.34) tmpCol.copy(steel).lerp(rust, 0.35 + rng.next() * 0.5);
+      else tmpCol.copy(steel);
+      posts.setColorAt(pi, tmpCol);
+      pi++;
+    }
+  }
+  posts.instanceMatrix.needsUpdate = true;
+  if (posts.instanceColor) posts.instanceColor.needsUpdate = true;
+  posts.frustumCulled = false;
+  posts.castShadow = false;
+  group.add(posts);
 }
 
 function addGantry(group, track, th) {
@@ -432,49 +570,74 @@ function addLamps(group, track, th, q, mats) {
   group.add(poles, arms, heads);
   poles.castShadow = false;
 
-  if (q.reflections > 0.5) {
+  // Halos de las farolas (baratos: siempre, también en BAJA)
+  if (q.lamps > 0 && items.length) {
     const glowMap = T.glowTexture();
-    const streakMap = T.streakTexture();
-    const streakGeo = new THREE.PlaneGeometry(2.6, 10.5);
-    const refl = th.reflections * q.reflections;
+    const haloMat = new THREE.SpriteMaterial({
+      map: glowMap,
+      color: new THREE.Color(th.lamp.color).multiplyScalar(1.3),
+      transparent: true,
+      opacity: 0.75,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      toneMapped: false,
+    });
     for (const it of items) {
-      // Halo de la lámpara
-      const sp = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: glowMap,
-          color: new THREE.Color(th.lamp.color).multiplyScalar(1.3),
-          transparent: true,
-          opacity: 0.75,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          fog: false,
-          toneMapped: false,
-        }),
-      );
+      const sp = new THREE.Sprite(haloMat);
       sp.position.set(it.hx, it.hy, it.hz);
       sp.scale.set(4.6, 4.6, 1);
       group.add(sp);
       glows.push(sp);
-      if (refl > 0.05) {
-        // Reflejo alargado sobre el asfalto mojado
-        const mat = new THREE.MeshBasicMaterial({
-          map: streakMap,
-          color: new THREE.Color(th.lamp.color),
-          transparent: true,
-          opacity: Math.min(0.85, 0.26 + refl * 0.42),
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-          fog: false,
-          toneMapped: false,
-        });
-        const mesh = new THREE.Mesh(streakGeo, mat);
+    }
+    // Manchas de luz de las farolas sobre el asfalto (una malla instanciada)
+    const poolMat = new THREE.MeshBasicMaterial({
+      map: glowMap,
+      transparent: true,
+      opacity: 0.34,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+      toneMapped: false,
+    });
+    const pools = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 8), poolMat, items.length);
+    const lcol = new THREE.Color(th.lamp.color);
+    items.forEach((it, i) => {
+      const lat = it.side * (hw - 1.0);
+      pools.setMatrixAt(i, flatMatrix(track, it.s, lat, 0.052, it.side));
+      pools.setColorAt(i, lcol.clone().multiplyScalar(0.8));
+    });
+    pools.instanceMatrix.needsUpdate = true;
+    if (pools.instanceColor) pools.instanceColor.needsUpdate = true;
+    pools.frustumCulled = false;
+    pools.renderOrder = 1;
+    group.add(pools);
+
+    // Reflejos alargados sobre el asfalto (solo MEDIA / ALTA)
+    if (q.reflections >= 0.5) {
+      const refl = th.reflections * q.reflections;
+      const reflMat = new THREE.MeshBasicMaterial({
+        map: T.streakTexture(),
+        transparent: true,
+        opacity: Math.min(0.85, 0.26 + refl * 0.42),
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+        toneMapped: false,
+      });
+      const streaks = new THREE.InstancedMesh(new THREE.PlaneGeometry(2.6, 10.5), reflMat, items.length);
+      items.forEach((it, i) => {
         const latCenter = it.side * (hw + 0.2 - 4.6);
-        mesh.matrixAutoUpdate = false;
-        mesh.matrix.copy(flatMatrix(track, it.s, latCenter, 0.045, it.side));
-        mesh.renderOrder = 1;
-        group.add(mesh);
-      }
+        streaks.setMatrixAt(i, flatMatrix(track, it.s, latCenter, 0.045, it.side));
+        streaks.setColorAt(i, lcol.clone());
+      });
+      streaks.instanceMatrix.needsUpdate = true;
+      if (streaks.instanceColor) streaks.instanceColor.needsUpdate = true;
+      streaks.frustumCulled = false;
+      streaks.renderOrder = 1;
+      group.add(streaks);
     }
   }
   void mats;
@@ -922,12 +1085,13 @@ export function buildWorld({ track, landscape, seed, quality = 'medium' }) {
   sky.renderOrder = -10;
   group.add(sky);
 
-  // Terreno base
+  // Terreno base con textura de hierba / arena / cemento
   const groundMat = new THREE.MeshStandardMaterial({
     color: th.ground.color,
+    map: T.groundTexture(th.groundType === 'desert' ? 'desert' : th.groundType === 'city' ? 'city' : 'grass'),
     roughness: th.ground.roughness,
     metalness: th.ground.metalness,
-    envMapIntensity: 0.6,
+    envMapIntensity: 0.38,
   });
   let water = null;
   if (th.groundType === 'coast') {
@@ -939,7 +1103,7 @@ export function buildWorld({ track, landscape, seed, quality = 'medium' }) {
     land.receiveShadow = true;
     group.add(land);
     // Playa
-    const beach = new THREE.Mesh(new THREE.RingGeometry(landR - 16, landR, 72), new THREE.MeshStandardMaterial({ color: '#8a7a62', roughness: 0.95 }));
+    const beach = new THREE.Mesh(new THREE.RingGeometry(landR - 16, landR, 72), new THREE.MeshStandardMaterial({ color: '#b09a78', map: T.groundTexture('desert'), roughness: 0.95 }));
     beach.rotation.x = -Math.PI / 2;
     beach.position.set(b.cx, -0.03, b.cz);
     group.add(beach);
@@ -956,7 +1120,7 @@ export function buildWorld({ track, landscape, seed, quality = 'medium' }) {
     group.add(ground);
   }
 
-  addRoad(group, track, th, q);
+  addRoad(group, track, th, q, rng);
 
   // Gran pórtico de salida (luces)
   const gantry = addGantry(group, track, th);

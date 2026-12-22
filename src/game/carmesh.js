@@ -1,6 +1,6 @@
 // Modelo de coche procedural (hacia +Z local) con materiales PBR.
 import * as THREE from 'three';
-import { glowTexture, streakTexture } from './textures.js';
+import { glowTexture, streakTexture, shadowTexture } from './textures.js';
 
 let G = null;
 function geoms() {
@@ -45,7 +45,14 @@ function geoms() {
   under.rotateX(-Math.PI / 2);
   const pool = new THREE.PlaneGeometry(5.2, 13);
   pool.rotateX(-Math.PI / 2);
-  G = { body, canopy, tire, rim, under, pool };
+  const shadow = new THREE.PlaneGeometry(3.4, 6.5);
+  shadow.rotateX(-Math.PI / 2);
+  const mirrorGeo = new THREE.BoxGeometry(0.22, 0.09, 0.16);
+  const scoopGeo = new THREE.BoxGeometry(0.5, 0.1, 0.62);
+  const endplateGeo = new THREE.BoxGeometry(0.045, 0.17, 0.4);
+  const grilleGeo = new THREE.BoxGeometry(1.05, 0.11, 0.05);
+  const diffGeo = new THREE.BoxGeometry(1.5, 0.08, 0.26);
+  G = { body, canopy, tire, rim, under, pool, shadow, mirrorGeo, scoopGeo, endplateGeo, grilleGeo, diffGeo };
   return G;
 }
 
@@ -101,6 +108,12 @@ const rimMat = () => {
   }
   return matCache.get('rim');
 };
+const shadowMat = () => {
+  if (!matCache.has('shadow')) {
+    matCache.set('shadow', new THREE.MeshBasicMaterial({ map: shadowTexture(), color: '#000000', transparent: true, opacity: 0.62, depthWrite: false, toneMapped: false }));
+  }
+  return matCache.get('shadow');
+};
 
 function additive(map, color, opacity = 1) {
   return new THREE.SpriteMaterial({
@@ -126,12 +139,34 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
   root.add(body);
   const col = new THREE.Color(colorHex);
 
+  // Sombra blanda pegada al suelo (siempre; en BAJA no hay sombras dinámicas)
+  const shadow = new THREE.Mesh(g.shadow, shadowMat());
+  shadow.position.y = 0.04;
+  shadow.renderOrder = 1;
+  root.add(shadow);
+
   const chassis = new THREE.Mesh(g.body, paint(colorHex));
   chassis.castShadow = quality !== 'low';
   body.add(chassis);
 
   const canopy = new THREE.Mesh(g.canopy, glassMat());
   body.add(canopy);
+
+  // Retrovisores, toma de aire del techo, rejilla y difusor: más silueta
+  for (const sx of [-0.94, 0.94]) {
+    const mirror = new THREE.Mesh(g.mirrorGeo, carbonMat());
+    mirror.position.set(sx, 0.9, 0.62);
+    body.add(mirror);
+  }
+  const scoop = new THREE.Mesh(g.scoopGeo, carbonMat());
+  scoop.position.set(0, 1.17, -0.35);
+  body.add(scoop);
+  const grille = new THREE.Mesh(g.grilleGeo, carbonMat());
+  grille.position.set(0, 0.5, 2.12);
+  body.add(grille);
+  const diff = new THREE.Mesh(g.diffGeo, carbonMat());
+  diff.position.set(0, 0.24, -2.1);
+  body.add(diff);
 
   // Alerón y splitter
   const wing = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.055, 0.36), carbonMat());
@@ -142,6 +177,11 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.2, 0.12), carbonMat());
     post.position.set(sx, 0.93, -1.9);
     body.add(post);
+  }
+  for (const sx of [-0.84, 0.84]) {
+    const ep = new THREE.Mesh(g.endplateGeo, carbonMat());
+    ep.position.set(sx, 1.04, -1.96);
+    body.add(ep);
   }
   const splitter = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.06, 0.34), carbonMat());
   splitter.position.set(0, 0.16, 2.0);
@@ -160,8 +200,8 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     const hl = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.09, 0.07), headMat);
     hl.position.set(sx, 0.62, 2.1);
     body.add(hl);
-    const sp = new THREE.Sprite(additive(glowTexture(), '#fff1cf', 0.85));
-    sp.scale.set(1.5, 1.5, 1);
+    const sp = new THREE.Sprite(additive(glowTexture(), '#fff1cf', 0.82));
+    sp.scale.set(1.65, 1.65, 1);
     sp.position.set(sx, 0.62, 2.2);
     body.add(sp);
   }
@@ -212,22 +252,22 @@ export function createCarMesh(colorHex, { quality = 'medium', isLocal = false } 
     root.add(underglow);
   }
 
-  // Chorro de luz de los faros sobre el asfalto (solo coche local)
+  // Chorro de luz de los faros sobre el asfalto (coche local; también en BAJA)
   let pool = null;
-  if (isLocal && quality !== 'low') {
+  if (isLocal) {
     const mat = new THREE.MeshBasicMaterial({
       map: streakTexture(),
       color: '#fff2d8',
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.46,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: false,
     });
     pool = new THREE.Mesh(g.pool, mat);
-    pool.position.set(0, 0.05, 7.4);
+    pool.position.set(0, 0.055, 7.4);
     pool.rotation.y = Math.PI; // el degradado nace junto al coche
-    pool.renderOrder = 1;
+    pool.renderOrder = 2;
     root.add(pool);
   }
 
@@ -275,5 +315,5 @@ export function updateCarMesh(mesh, st, dt) {
   mesh.brake += (braking - mesh.brake) * Math.min(1, dt * 14);
   mesh.tailMat.color.set('#ff1a1a').multiplyScalar(1.4 + mesh.brake * 5.5);
   if (mesh.underglow) mesh.underglow.material.opacity = 0.68 + Math.sin(performance.now() * 0.006 + mesh.root.position.x) * 0.08;
-  if (mesh.pool) mesh.pool.material.opacity = 0.4 + (st.brake ?? 0) * 0.0;
+  if (mesh.pool) mesh.pool.material.opacity = 0.44 + (st.brake ?? 0) * 0.0;
 }

@@ -55,7 +55,9 @@ export class App {
       color: store('asfalto.color') || CAR_COLORS[0].hex,
     };
     const savedQ = store('asfalto.quality');
+    this.qualityManual = !!QUALITY_PRESETS[savedQ];
     this.quality = QUALITY_PRESETS[savedQ] ? savedQ : defaultQuality();
+    this._perf = null;
     this.isTouch = typeof window !== 'undefined' && (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 0);
     this.state = 'boot';
     this.thumbs = {};
@@ -275,6 +277,8 @@ export class App {
       const idx = QUALITY_CYCLE.indexOf(this.quality);
       const next = QUALITY_CYCLE[(idx + 1) % QUALITY_CYCLE.length];
       this.quality = next;
+      this.qualityManual = true;
+      this._perf = { done: true };
       store('asfalto.quality', next);
       this.updateQualityLabel();
       this.renderer.setQuality(next);
@@ -883,6 +887,7 @@ export class App {
     this.debugAuto = null;
     this.input.enabled = true;
     this.input.touch.lookBack = false;
+    this._perf = null; // medir fps de nuevo en esta carrera
     this.state = 'race';
     this.showScreen('race');
     // Minimapa
@@ -973,11 +978,41 @@ export class App {
     }
   }
 
+  // Si el dispositivo no aguanta MEDIA/ALTA, baja solo a BAJA (salvo que el usuario la haya elegido)
+  _trackPerf(now) {
+    if (this.qualityManual || this.quality === 'low') return;
+    if (!this._perf) this._perf = { start: now, last: now, acc: 0, n: 0, done: false };
+    const p = this._perf;
+    if (p.done) return;
+    const step = (now - p.last) / 1000;
+    p.last = now;
+    if (now - p.start < 700) return; // calentamiento (shaders, texturas)
+    if (step > 0 && step < 0.5) {
+      p.acc += step;
+      p.n++;
+    }
+    if (p.acc >= 1.8 || p.n >= 90) {
+      const fps = p.n / Math.max(0.001, p.acc);
+      p.acc = 0;
+      p.n = 0;
+      if (fps < 26) {
+        p.done = true;
+        this.quality = 'low';
+        this.updateQualityLabel();
+        this.renderer.setQuality('low');
+        this.showToast('Calidad gráfica: Baja (automático)');
+      } else if (now - p.start > 7000) {
+        p.done = true; // va bien, no hace falta seguir midiendo
+      }
+    }
+  }
+
   raceFrame(dt, now) {
     const sim = this.sim;
     const race = this.race;
     if (!sim || !race) return;
     if (!this.paused) {
+      this._trackPerf(now);
       const inp = this.debugAuto ? this.debugAuto(sim) : this.input.read();
       sim.setLocalInput(inp);
       sim.advance(dt);
