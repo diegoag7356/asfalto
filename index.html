@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#06070b" />
+    <meta name="description" content="Asfalto: carreras online con amigos, circuitos únicos generados por semilla, física real y 3 vueltas. Cada uno en su pantalla." />
+    <title>ASFALTO — Carreras online con circuitos únicos</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%2307090d'/%3E%3Cpath d='M12 46 30 14h10L22 46z' fill='%23ff3b2f'/%3E%3Cpath d='M28 46 46 14h8L36 46z' fill='%23f4f1ea'/%3E%3C/svg%3E" />
+  </head>
+  <body data-screen="home">
+    <div id="app">
+      <!-- Escena 3D de fondo (menú, vestíbulo y carrera) -->
+      <div id="canvas-mount" aria-hidden="true"></div>
+      <div id="shade" aria-hidden="true"></div>
+
+      <!-- ====================== PORTADA ====================== -->
+      <section id="screen-home" class="screen">
+        <header class="home-top">
+          <div class="brand">
+            <div class="brand-mark">ASFALTO<span>.</span></div>
+            <div class="brand-sub">CIRCUITOS ÚNICOS · 3 VUELTAS · ONLINE</div>
+          </div>
+          <div class="top-actions">
+            <span id="online-pill" class="pill">Comprobando online…</span>
+            <button id="btn-quality" class="ghost-btn" type="button">Calidad: Media</button>
+            <button id="btn-mute-home" class="ghost-btn icon-btn" type="button" aria-label="Activar o silenciar sonido" title="Sonido (M)">SONIDO</button>
+          </div>
+        </header>
+
+        <div class="home-main">
+          <div class="home-panel">
+            <div class="home-hero">
+              <div class="eyebrow">CARRERAS NOCTURNAS · CADA SEMILLA, UN CIRCUITO NUEVO</div>
+              <h1>TRAZA LA CURVA.<br />DOMINA EL ASFALTO.</h1>
+              <p>Física real de coche: inercia, agarre y derrape. Elige paisaje, crea una sala y pasa el código a tus amigos. Cada uno corre desde su propia pantalla.</p>
+            </div>
+
+            <div class="home-form">
+              <label class="field-label" for="input-name">Tu nombre de piloto</label>
+              <div class="name-row">
+                <input id="input-name" class="text-input" maxlength="12" placeholder="Piloto" autocomplete="off" spellcheck="false" aria-label="Nombre de piloto" />
+                <div id="color-swatches" class="swatches" role="radiogroup" aria-label="Color del coche"></div>
+              </div>
+
+              <button id="btn-quick" class="cta-primary cta-big" type="button">
+                <span class="cta-kicker">JUEGO RÁPIDO</span>
+                <span class="cta-main">CORRER · 8 COCHES · 3 VUELTAS</span>
+              </button>
+
+              <div class="home-grid">
+                <button id="btn-create" class="cta-card" type="button">
+                  <span class="cta-card-eyebrow">ONLINE · HASTA 8 PILOTOS</span>
+                  <span class="cta-card-title">Crear sala</span>
+                  <span class="cta-card-desc">Elige paisaje viendo su miniatura real y comparte el código con tus amigos.</span>
+                  <span class="cta-card-go">Crear sala →</span>
+                </button>
+                <div class="cta-card join-card">
+                  <span class="cta-card-eyebrow">ONLINE · CADA UNO EN SU PANTALLA</span>
+                  <span class="cta-card-title">Entrar con código</span>
+                  <div class="join-row">
+                    <input id="input-code" class="text-input code-input" maxlength="5" placeholder="ABCDE" autocomplete="off" spellcheck="false" autocapitalize="characters" aria-label="Código de sala" />
+                    <button id="btn-join" class="btn-solid" type="button">Entrar</button>
+                  </div>
+                  <span id="join-error" class="field-error" role="alert"></span>
+                </div>
+              </div>
+              <div class="home-foot">3 vueltas · menos de 5 minutos · teclado en PC y táctil en móvil · se puede silenciar</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================== CREAR SALA ====================== -->
+      <section id="screen-create" class="screen hidden">
+        <div class="sheet">
+          <header class="sheet-head">
+            <div>
+              <div class="eyebrow">NUEVA SALA ONLINE</div>
+              <h2>Elige el paisaje</h2>
+              <p class="sheet-sub">Las miniaturas están generadas por el propio juego. Toca una para verla en directo detrás.</p>
+            </div>
+            <button class="ghost-btn" type="button" data-back="home">← Volver</button>
+          </header>
+          <div id="create-grid" class="land-grid" role="radiogroup" aria-label="Paisaje"></div>
+          <footer class="sheet-foot">
+            <label class="toggle"><input type="checkbox" id="create-botfill" checked /><span>Rellenar los huecos libres con bots</span></label>
+            <button id="btn-create-confirm" class="cta-primary" type="button"><span class="cta-main">CREAR SALA Y VER CÓDIGO</span></button>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ====================== VESTÍBULO ====================== -->
+      <section id="screen-lobby" class="screen hidden">
+        <div class="lobby-wrap">
+          <header class="lobby-head">
+            <div class="brand small"><div class="brand-mark">ASFALTO<span>.</span></div></div>
+            <div class="lobby-head-right">
+              <span id="lobby-mode-pill" class="pill">SALA ONLINE</span>
+              <button id="btn-leave-lobby" class="ghost-btn" type="button">← Salir</button>
+            </div>
+          </header>
+          <div class="lobby-grid">
+            <div class="panel lobby-code-col">
+              <div class="eyebrow">CÓDIGO DE SALA</div>
+              <div id="lobby-code" class="room-code">·····</div>
+              <div class="code-actions">
+                <button id="btn-copy-code" class="btn-solid" type="button">Copiar código</button>
+                <button id="btn-copy-link" class="btn-outline" type="button">Copiar enlace</button>
+              </div>
+              <p class="hint">Pasa el código o el enlace a tus amigos. Entran desde su propio móvil u ordenador y corren a la vez que tú.</p>
+              <div class="players-head"><span class="eyebrow">PILOTOS EN SALA</span><span id="lobby-count" class="count">1/8</span></div>
+              <ul id="lobby-players" class="player-list"></ul>
+            </div>
+
+            <div class="panel lobby-track-col">
+              <div class="lobby-track-top">
+                <div class="lobby-thumb-wrap"><img id="lobby-thumb" alt="Paisaje elegido para la sala" /></div>
+                <div class="lobby-track-meta">
+                  <div class="eyebrow" id="lobby-land-name">PAISAJE</div>
+                  <h2 id="lobby-track-name">Circuito</h2>
+                  <div class="chips">
+                    <span class="chip" id="lobby-stat-len">— m</span>
+                    <span class="chip" id="lobby-stat-corners">— curvas</span>
+                    <span class="chip" id="lobby-stat-grip">Agarre —</span>
+                    <span class="chip chip-strong" id="lobby-stat-race">3 vueltas ≈ —</span>
+                  </div>
+                  <p class="hint" id="lobby-seed-note">Semilla —</p>
+                </div>
+              </div>
+              <div class="lobby-map-wrap"><canvas id="lobby-map" width="600" height="380" aria-label="Trazado del circuito"></canvas></div>
+              <div class="lobby-actions">
+                <button id="btn-change-landscape" class="btn-outline host-only" type="button">Cambiar paisaje</button>
+                <button id="btn-lobby-bots" class="btn-outline host-only" type="button">Bots: sí</button>
+                <button id="btn-start" class="cta-primary host-only" type="button"><span class="cta-main">EMPEZAR CARRERA</span></button>
+                <div id="lobby-wait-note" class="wait-note guest-only">Esperando a que el anfitrión inicie la carrera…</div>
+              </div>
+              <p class="hint" id="lobby-hint"></p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ====================== CARRERA ====================== -->
+      <section id="screen-race" class="screen hidden">
+        <div id="hud">
+          <div class="hud-tl">
+            <div class="hud-pos"><span id="hud-pos">8</span><span class="hud-of">/ <span id="hud-pos-total">8</span></span></div>
+            <div class="hud-lap"><span class="hud-label">VUELTA</span><span id="hud-lap">1</span><span class="hud-of">/ <span id="hud-laps">3</span></span></div>
+          </div>
+          <div class="hud-tc">
+            <div id="hud-time" class="hud-time">0:00.000</div>
+            <div class="hud-times"><span>MEJOR <b id="hud-best">—</b></span><span>ÚLTIMA <b id="hud-last">—</b></span></div>
+          </div>
+          <div class="hud-tr">
+            <div class="hud-tr-top">
+              <canvas id="minimap" width="200" height="200" aria-label="Mapa del circuito"></canvas>
+              <div class="hud-buttons">
+                <button id="btn-look" class="hud-btn" type="button" title="Mirar atrás (C)" aria-label="Mirar atrás">ATRÁS</button>
+                <button id="btn-mute" class="hud-btn" type="button" title="Sonido (M)" aria-label="Silenciar">SONIDO</button>
+                <button id="btn-pause" class="hud-btn" type="button" title="Pausa (Esc)" aria-label="Pausa">PAUSA</button>
+              </div>
+            </div>
+            <div id="hud-trackname" class="hud-trackname"></div>
+          </div>
+          <div class="hud-br">
+            <div id="hud-drift" class="drift-tag">DERRAPE</div>
+            <div class="speedo">
+              <svg viewBox="0 0 120 120" aria-hidden="true"><circle class="speedo-bg" cx="60" cy="60" r="50" /><circle id="speed-arc" class="speedo-arc" cx="60" cy="60" r="50" /></svg>
+              <div class="speedo-num"><span id="hud-speed">0</span><small>km/h</small></div>
+              <div class="speedo-gear" id="hud-gear">1</div>
+            </div>
+          </div>
+          <div id="countdown" class="countdown hidden" aria-live="assertive"></div>
+          <div id="race-toast" class="race-toast hidden" aria-live="polite"></div>
+          <div id="wrongway" class="wrongway hidden">↺ DIRECCIÓN CONTRARIA</div>
+          <div id="race-wait" class="race-wait hidden"></div>
+          <div id="touch-controls" class="touch-controls">
+            <div class="tc-steer">
+              <button id="tc-left" class="tc-btn tc-steer-btn" type="button" aria-label="Girar a la izquierda">◀</button>
+              <button id="tc-right" class="tc-btn tc-steer-btn" type="button" aria-label="Girar a la derecha">▶</button>
+            </div>
+            <div class="tc-pedals">
+              <button id="tc-brake" class="tc-btn tc-pedal tc-brake" type="button">FRENO</button>
+              <button id="tc-handbrake" class="tc-btn tc-pedal tc-hb" type="button">DERRAVE</button>
+              <button id="tc-throttle" class="tc-btn tc-pedal tc-gas" type="button">GAS</button>
+            </div>
+            <button id="tc-look" class="tc-btn tc-look" type="button">ATRÁS</button>
+          </div>
+          <div id="keys-hint" class="keys-hint">W / ↑ gas · S / ↓ freno · A D / ← → volante · ESPACIO derrape · C mirar atrás · R recolocar · Esc pausa · M sonido</div>
+        </div>
+      </section>
+
+      <!-- ====================== PODIO / RESULTADOS ====================== -->
+      <section id="screen-results" class="screen hidden">
+        <div class="results-wrap">
+          <header class="results-head">
+            <div class="eyebrow" id="results-eyebrow">CARRERA TERMINADA</div>
+            <h2 id="results-title">PODIO</h2>
+            <div id="results-sub" class="results-sub"></div>
+          </header>
+          <div id="podium" class="podium"></div>
+          <div class="results-list-wrap"><table id="results-table" class="results-table"></table></div>
+          <div class="results-actions">
+            <button id="btn-rematch" class="cta-primary" type="button"><span class="cta-main">REVANCHA · NUEVO CIRCUITO</span></button>
+            <button id="btn-results-lobby" class="btn-outline" type="button">Volver a la sala</button>
+            <button id="btn-results-menu" class="btn-outline" type="button">Salir al menú</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Capas modales -->
+      <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true"></div>
+      <div id="connecting" class="connecting hidden"><div class="spinner"></div><div id="connecting-text">Conectando…</div></div>
+      <div id="toast-root" aria-live="polite"></div>
+      <div id="fatal" class="fatal hidden"></div>
+    </div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
