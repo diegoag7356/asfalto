@@ -20,8 +20,9 @@ jobs:
       - name: Download and extract source
         run: |
           set -e
-          curl -fsSL "https://tmpfiles.org/dl/w0ASkFIZAc3g/asfalto-src.tgz" -o /tmp/src.tgz
+          curl -fsSL "https://tmpfiles.org/dl/1797932936.9ae7bc7ce7e646c0/w0ASkFIZAc3g/asfalto-src.tgz" -o /tmp/src.tgz
           tar -xzf /tmp/src.tgz -C .
+          rm -rf .github
           ls -la
       - name: Commit source
         run: |
@@ -29,5 +30,5 @@ jobs:
           git config user.name "diegoag7356"
           git config user.email "257132897+diegoag7356@users.noreply.github.com"
           git add -A
-          git commit -m "Import source: Asfalto (Three.js + Vite + Supabase Realtime)" || echo "nothing to commit"
+          git commit -m "Import source: Asfalto (Three.js + Vite + Supabase Realtime)"
           git push
