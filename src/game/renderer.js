@@ -399,11 +399,16 @@ export class GameRenderer {
       lookAt = V3(car.x - fx * 12, 1.0, car.z - fz * 12);
       fov = 64;
     } else {
-      const dist = 6.9 + speed * 0.038;
-      const height = 3.1 + speed * 0.013;
+      // Cámara trasera: más alta y mirando más lejos para ver circuito por delante.
+      // En vertical (móvil) se aleja y abre el campo para que entre la curva.
+      const aspect = cam.aspect || 1.6;
+      const narrow = Math.max(0, Math.min(1, (1.05 - aspect) / 0.55));
+      const dist = 7.2 + speed * 0.036 + narrow * 1.6;
+      const height = 4.25 + speed * 0.014 + narrow * 0.9;
+      const ahead = 6.4 + speed * 0.15 + narrow * 0.8;
       desiredPos = V3(car.x - fx * dist, height, car.z - fz * dist);
-      lookAt = V3(car.x + fx * (4.2 + speed * 0.13), 1.02, car.z + fz * (4.2 + speed * 0.13));
-      fov = 60 + Math.min(speed, 49) * 0.28;
+      lookAt = V3(car.x + fx * ahead, 0.78, car.z + fz * ahead);
+      fov = (60 + Math.min(speed, 49) * 0.28) * (1 + narrow * 0.28);
     }
     const snap = !this.camInit || (modeKey === 'orbit' && this.lastMode !== 'orbit') || (modeKey !== 'orbit' && this.lastMode === 'orbit');
     if (snap) {
